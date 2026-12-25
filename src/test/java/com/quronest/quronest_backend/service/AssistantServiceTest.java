@@ -5,7 +5,10 @@ import com.quronest.quronest_backend.dto.AssistantChatDto;
 import com.quronest.quronest_backend.dto.AssistantStreamDataDto;
 import com.quronest.quronest_backend.dto.llm.LLMAssistantChatContextDto;
 import com.quronest.quronest_backend.exception.AssistantChatRoomNotFoundException;
+import com.quronest.quronest_backend.model.AssistantChatAction;
+import com.quronest.quronest_backend.model.AssistantChatCitation;
 import com.quronest.quronest_backend.model.AssistantChatContext;
+import com.quronest.quronest_backend.model.enums.AssistantActionState;
 import com.quronest.quronest_backend.model.enums.AssistantChatGenerateStatus;
 import com.quronest.quronest_backend.model.enums.AssistantChatType;
 import com.quronest.quronest_backend.model.enums.AssistantStreamFlag;
@@ -351,6 +354,95 @@ class AssistantServiceTest {
         assertEquals("Hello", result.getContent().get(0).getMessage());
         assertEquals("Hi! How can I help?", result.getContent().get(1).getMessage());
         verify(assistantChatRepository, times(1)).findByChatRoomAndUser(room, user, pageable);
+    }
+
+    @Test
+    void testParseActionChunk() {
+        UUID actionId = UUID.randomUUID();
+        String raw = "data: {\"flag\":\"ACTION\",\"data\":{\"action_id\":\"" + actionId + "\",\"action_state\":\"running\",\"action_title\":\"Web search: FastAPI\",\"tool_name\":\"web_search\",\"error\":null}}\n\n";
+        AssistantStreamDataDto dto = assistantService.parseStreamChunk(raw);
+        assertNotNull(dto);
+        assertEquals(AssistantStreamFlag.ACTION, dto.getFlag());
+        assertTrue(dto.getData().contains(actionId.toString()));
+    }
+
+    @Test
+    void testActionEventsUpsertAndPersistInOrder() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+
+        AssistantChatRoom room = new AssistantChatRoom(user);
+        room.setId(UUID.randomUUID());
+
+        AssistantChat userChat = new AssistantChat(room, user, AssistantChatType.USER, null, "Find FastAPI docs");
+        userChat.setId(UUID.randomUUID());
+
+        AssistantService.AssistantStreamSession session =
+                new AssistantService.AssistantStreamSession(room, user, userChat);
+
+        assistantService.handleStreamChunk(session, "data: {\"flag\":\"START\",\"data\":{}}\n\n");
+
+        UUID action1Id = UUID.randomUUID();
+        UUID action2Id = UUID.randomUUID();
+        assistantService.handleStreamChunk(session,
+                "data: {\"flag\":\"ACTION\",\"data\":{\"action_id\":\"" + action1Id + "\",\"action_state\":\"running\",\"action_title\":\"Web search: FastAPI\",\"tool_name\":\"web_search\",\"error\":null}}\n\n");
+        assistantService.handleStreamChunk(session,
+                "data: {\"flag\":\"ACTION\",\"data\":{\"action_id\":\"" + action1Id + "\",\"action_state\":\"completed\",\"action_title\":\"Web search: FastAPI\",\"tool_name\":\"web_search\",\"error\":null}}\n\n");
+        assistantService.handleStreamChunk(session,
+                "data: {\"flag\":\"ACTION\",\"data\":{\"action_id\":\"" + action2Id + "\",\"action_state\":\"running\",\"action_title\":\"Web fetch: https://fastapi.tiangolo.com\",\"tool_name\":\"fetch_content\",\"error\":null}}\n\n");
+        assistantService.handleStreamChunk(session,
+                "data: {\"flag\":\"ACTION\",\"data\":{\"action_id\":\"" + action2Id + "\",\"action_state\":\"failed\",\"action_title\":\"Web fetch: https://fastapi.tiangolo.com\",\"tool_name\":\"fetch_content\",\"error\":\"timeout\"}}\n\n");
+        assistantService.handleStreamChunk(session, "data: {\"flag\":\"CHUNK\",\"data\":{\"content\":\"Here is what I found.\"}}\n\n");
+        assistantService.handleStreamChunk(session, "data: {\"flag\":\"DONE\",\"data\":null}\n\n");
+
+        List<AssistantChatAction> actions = session.getAssistantChat().getActions();
+        assertEquals(2, actions.size());
+        assertEquals(action1Id, actions.get(0).getActionId());
+        assertEquals(AssistantActionState.COMPLETED, actions.get(0).getActionState());
+        assertEquals("Web search: FastAPI", actions.get(0).getActionTitle());
+        assertEquals("web_search", actions.get(0).getToolName());
+        assertNull(actions.get(0).getError());
+
+        assertEquals(action2Id, actions.get(1).getActionId());
+        assertEquals(AssistantActionState.FAILED, actions.get(1).getActionState());
+        assertEquals("timeout", actions.get(1).getError());
+
+        AssistantChatDto dto = new AssistantChatDto(session.getAssistantChat());
+        assertEquals(2, dto.getActions().size());
+        assertEquals(action1Id, dto.getActions().get(0).getActionId());
+        verify(assistantChatRepository, times(2)).save(any(AssistantChat.class));
+    }
+
+    @Test
+    void testDoneEventPersistsCitations() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+
+        AssistantChatRoom room = new AssistantChatRoom(user);
+        room.setId(UUID.randomUUID());
+
+        AssistantChat userChat = new AssistantChat(room, user, AssistantChatType.USER, null, "What is FastAPI?");
+        userChat.setId(UUID.randomUUID());
+
+        AssistantService.AssistantStreamSession session =
+                new AssistantService.AssistantStreamSession(room, user, userChat);
+
+        assistantService.handleStreamChunk(session, "data: {\"flag\":\"START\",\"data\":{}}\n\n");
+        assistantService.handleStreamChunk(session, "data: {\"flag\":\"CHUNK\",\"data\":{\"content\":\"FastAPI is fast [1].\"}}\n\n");
+        assistantService.handleStreamChunk(session,
+                "data: {\"flag\":\"DONE\",\"data\":{\"citations\":[{\"id\":1,\"title\":\"FastAPI Docs\",\"url\":\"https://fastapi.tiangolo.com\",\"snippet\":\"Modern Python web framework.\"}]}}\n\n");
+
+        List<AssistantChatCitation> citations = session.getAssistantChat().getCitations();
+        assertEquals(1, citations.size());
+        assertEquals(1, citations.get(0).getId());
+        assertEquals("FastAPI Docs", citations.get(0).getTitle());
+        assertEquals("https://fastapi.tiangolo.com", citations.get(0).getUrl());
+        assertEquals("Modern Python web framework.", citations.get(0).getSnippet());
+
+        AssistantChatDto dto = new AssistantChatDto(session.getAssistantChat());
+        assertEquals(1, dto.getCitations().size());
+        assertEquals("https://fastapi.tiangolo.com", dto.getCitations().get(0).getUrl());
+        verify(assistantChatRepository, times(2)).save(any(AssistantChat.class));
     }
 
     @Test

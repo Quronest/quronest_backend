@@ -1,6 +1,8 @@
 package com.quronest.quronest_backend.model.table;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.quronest.quronest_backend.model.AssistantChatAction;
+import com.quronest.quronest_backend.model.AssistantChatCitation;
 import com.quronest.quronest_backend.model.AssistantChatContext;
 import com.quronest.quronest_backend.model.enums.AssistantChatGenerateStatus;
 import com.quronest.quronest_backend.model.enums.AssistantChatType;
@@ -47,6 +49,14 @@ public class AssistantChat {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "contexts", columnDefinition = "jsonb")
     private List<AssistantChatContext> contexts = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "actions", columnDefinition = "jsonb")
+    private List<AssistantChatAction> actions = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "citations", columnDefinition = "jsonb")
+    private List<AssistantChatCitation> citations = new ArrayList<>();
 
     @Column(name = "user_chat_id")
     private UUID userChatId;

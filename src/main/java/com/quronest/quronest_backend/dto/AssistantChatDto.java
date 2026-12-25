@@ -1,6 +1,8 @@
 package com.quronest.quronest_backend.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.quronest.quronest_backend.model.AssistantChatAction;
+import com.quronest.quronest_backend.model.AssistantChatCitation;
 import com.quronest.quronest_backend.model.AssistantChatContext;
 import com.quronest.quronest_backend.model.enums.AssistantChatGenerateStatus;
 import com.quronest.quronest_backend.model.enums.AssistantChatType;
@@ -38,6 +40,12 @@ public class AssistantChatDto {
     @JsonProperty("contexts")
     private List<AssistantChatContext> contexts = new ArrayList<>();
 
+    @JsonProperty("actions")
+    private List<AssistantChatAction> actions = new ArrayList<>();
+
+    @JsonProperty("citations")
+    private List<AssistantChatCitation> citations = new ArrayList<>();
+
     @JsonProperty("message")
     private String message;
 
@@ -71,6 +79,8 @@ public class AssistantChatDto {
             }
             this.type = chat.getType();
             this.contexts = chat.getContexts();
+            this.actions = chat.getActions();
+            this.citations = chat.getCitations();
             this.message = chat.getMessage();
             if (chat.getAnchorTo() != null) {
                 this.anchorTo = new AnchorDto(chat.getAnchorTo());

@@ -6,6 +6,8 @@ import com.quronest.quronest_backend.dto.AssistantChatDto;
 import com.quronest.quronest_backend.dto.AssistantStreamDataDto;
 import com.quronest.quronest_backend.dto.llm.LLMAssistantChatContextDto;
 import com.quronest.quronest_backend.exception.AssistantChatRoomNotFoundException;
+import com.quronest.quronest_backend.model.AssistantChatAction;
+import com.quronest.quronest_backend.model.AssistantChatCitation;
 import com.quronest.quronest_backend.model.enums.AssistantChatGenerateStatus;
 import com.quronest.quronest_backend.model.enums.AssistantChatType;
 import com.quronest.quronest_backend.model.enums.AssistantStreamFlag;
@@ -26,6 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -141,6 +147,7 @@ public class AssistantService {
 
         switch (streamData.getFlag()) {
             case START -> handleStartEvent(session, streamData);
+            case ACTION -> handleActionEvent(session, streamData);
             case CHUNK -> handleChunkEvent(session, streamData);
             case METADATA -> handleMetadataEvent(session, streamData);
             case ERROR -> handleErrorEvent(session, streamData);
@@ -162,6 +169,23 @@ public class AssistantService {
             session.setAssistantChat(assistantChat);
         } catch (Exception e) {
             log.error("Failed to handle START event for assistant chat", e);
+        }
+    }
+
+    private void handleActionEvent(AssistantStreamSession session, AssistantStreamDataDto streamData) {
+        if (streamData.getData() == null || streamData.getData().isBlank()) {
+            return;
+        }
+
+        try {
+            AssistantChatAction action = JsonUtils.fromJson(streamData.getData(), AssistantChatAction.class);
+            if (action == null || action.getActionId() == null) {
+                return;
+            }
+
+            session.getActionsById().put(action.getActionId(), action);
+        } catch (Exception e) {
+            log.error("Failed to handle ACTION event for assistant chat", e);
         }
     }
 
@@ -241,6 +265,7 @@ public class AssistantService {
 
             AssistantChat assistantChat = session.getAssistantChat();
             if (assistantChat != null) {
+                assistantChat.setActions(session.getActions());
                 assistantChat.setErrorMessage(errorMessage);
                 assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
                 assistantChatRepository.save(assistantChat);
@@ -255,6 +280,8 @@ public class AssistantService {
             AssistantChat assistantChat = session.getAssistantChat();
             if (assistantChat != null && assistantChat.getGenerateStatus() != AssistantChatGenerateStatus.FAILED) {
                 assistantChat.setMessage(session.getContentBuilder().toString());
+                assistantChat.setActions(session.getActions());
+                assistantChat.setCitations(extractCitations(streamData.getData()));
                 assistantChat.setGenerateStatus(AssistantChatGenerateStatus.COMPLETED);
                 assistantChat.setGeneratedAt(LocalDateTime.now());
                 assistantChatRepository.save(assistantChat);
@@ -264,11 +291,32 @@ public class AssistantService {
         }
     }
 
+    private List<AssistantChatCitation> extractCitations(String data) {
+        if (data == null || data.isBlank()) {
+            return new ArrayList<>();
+        }
+        try {
+            JsonNode dataNode = JsonUtils.readTree(data);
+            if (dataNode == null || !dataNode.has("citations") || !dataNode.get("citations").isArray()) {
+                return new ArrayList<>();
+            }
+            List<AssistantChatCitation> parsed = JsonUtils.fromJsonNodeToList(
+                    dataNode.get("citations"),
+                    AssistantChatCitation.class
+            );
+            return parsed != null ? parsed : new ArrayList<>();
+        } catch (Exception e) {
+            log.error("Failed to parse citations from DONE event", e);
+            return new ArrayList<>();
+        }
+    }
+
     private void handleStreamException(AssistantStreamSession session, Throwable error) {
         log.error("Exception occurred during assistant chat stream", error);
         try {
             AssistantChat assistantChat = session.getAssistantChat();
             if (assistantChat != null && assistantChat.getGenerateStatus() == AssistantChatGenerateStatus.RUNNING) {
+                assistantChat.setActions(session.getActions());
                 assistantChat.setErrorMessage(error != null ? error.getMessage() : "Unknown stream error");
                 assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
                 assistantChatRepository.save(assistantChat);
@@ -285,12 +333,17 @@ public class AssistantService {
         private final User user;
         private final AssistantChat userChat;
         private final StringBuilder contentBuilder = new StringBuilder();
+        private final Map<UUID, AssistantChatAction> actionsById = new LinkedHashMap<>();
         private AssistantChat assistantChat;
 
         public AssistantStreamSession(AssistantChatRoom chatRoom, User user, AssistantChat userChat) {
             this.chatRoom = chatRoom;
             this.user = user;
             this.userChat = userChat;
+        }
+
+        public List<AssistantChatAction> getActions() {
+            return new ArrayList<>(actionsById.values());
         }
 
     }

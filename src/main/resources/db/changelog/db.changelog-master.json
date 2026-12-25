@@ -2075,6 +2075,33 @@
           }
         ]
       }
+    },
+    {
+      "changeSet": {
+        "id": "8",
+        "author": "sibsankar (manual)",
+        "changes": [
+          {
+            "addColumn": {
+              "tableName": "assistant_chat",
+              "columns": [
+                {
+                  "column": {
+                    "name": "actions",
+                    "type": "JSONB"
+                  }
+                },
+                {
+                  "column": {
+                    "name": "citations",
+                    "type": "JSONB"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
     }
   ]
 }
