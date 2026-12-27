@@ -10,6 +10,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
@@ -39,8 +43,16 @@ class AssistantChatControllerTest {
 
         when(assistantService.askAssistant(askDto)).thenReturn(Flux.just("chunk1", "chunk2"));
 
-        Flux<String> responseStream = assistantChatController.createNewAssistantChat(askDto);
-        List<String> collected = responseStream.collectList().block();
+        ResponseEntity<Flux<ServerSentEvent<String>>> response = assistantChatController.createNewAssistantChat(askDto);
+        assertEquals(MediaType.TEXT_EVENT_STREAM, response.getHeaders().getContentType());
+        assertEquals("no-cache, no-transform", response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
+        assertEquals("no", response.getHeaders().getFirst("X-Accel-Buffering"));
+        assertNotNull(response.getBody());
+
+        List<String> collected = response.getBody()
+                .map(ServerSentEvent::data)
+                .collectList()
+                .block();
 
         assertNotNull(collected);
         assertEquals(2, collected.size());

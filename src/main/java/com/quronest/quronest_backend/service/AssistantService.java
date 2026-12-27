@@ -26,6 +26,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -72,8 +73,10 @@ public class AssistantService {
         AssistantStreamSession session = new AssistantStreamSession(chatRoom, user, userChat);
 
         return llmApiService.getAssistantChatStream(assistantChatContextDto)
+                .publishOn(Schedulers.boundedElastic(), 1)
                 .doOnNext(rawChunk -> handleStreamChunk(session, rawChunk))
-                .doOnError(error -> handleStreamException(session, error));
+                .doOnError(error -> handleStreamException(session, error))
+                .doOnCancel(() -> handleStreamCancelled(session));
     }
 
     private AssistantChatRoom getOrCreateChatRoom(UUID roomId, User user) {
@@ -156,19 +159,21 @@ public class AssistantService {
     }
 
     private void handleStartEvent(AssistantStreamSession session, AssistantStreamDataDto streamData) {
-        try {
-            AssistantChat assistantChat = new AssistantChat(
-                    session.getChatRoom(),
-                    session.getUser(),
-                    AssistantChatType.ASSISTANT,
-                    session.getUserChat().getId(),
-                    AssistantChatGenerateStatus.RUNNING
-            );
+        synchronized (session) {
+            try {
+                AssistantChat assistantChat = new AssistantChat(
+                        session.getChatRoom(),
+                        session.getUser(),
+                        AssistantChatType.ASSISTANT,
+                        session.getUserChat().getId(),
+                        AssistantChatGenerateStatus.RUNNING
+                );
 
-            assistantChat = assistantChatRepository.save(assistantChat);
-            session.setAssistantChat(assistantChat);
-        } catch (Exception e) {
-            log.error("Failed to handle START event for assistant chat", e);
+                assistantChat = assistantChatRepository.save(assistantChat);
+                session.setAssistantChat(assistantChat);
+            } catch (Exception e) {
+                log.error("Failed to handle START event for assistant chat", e);
+            }
         }
     }
 
@@ -248,46 +253,50 @@ public class AssistantService {
     }
 
     private void handleErrorEvent(AssistantStreamSession session, AssistantStreamDataDto streamData) {
-        try {
-            String errorMessage = "Stream error occurred";
-            if (streamData.getData() != null && !streamData.getData().isBlank()) {
-                try {
-                    JsonNode errorNode = JsonUtils.readTree(streamData.getData());
-                    if (errorNode != null && errorNode.has("error")) {
-                        errorMessage = errorNode.get("error").asText();
-                    } else {
+        synchronized (session) {
+            try {
+                String errorMessage = "Stream error occurred";
+                if (streamData.getData() != null && !streamData.getData().isBlank()) {
+                    try {
+                        JsonNode errorNode = JsonUtils.readTree(streamData.getData());
+                        if (errorNode != null && errorNode.has("error")) {
+                            errorMessage = errorNode.get("error").asText();
+                        } else {
+                            errorMessage = streamData.getData();
+                        }
+                    } catch (Exception e) {
                         errorMessage = streamData.getData();
                     }
-                } catch (Exception e) {
-                    errorMessage = streamData.getData();
                 }
-            }
 
-            AssistantChat assistantChat = session.getAssistantChat();
-            if (assistantChat != null) {
-                assistantChat.setActions(session.getActions());
-                assistantChat.setErrorMessage(errorMessage);
-                assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
-                assistantChatRepository.save(assistantChat);
+                AssistantChat assistantChat = session.getAssistantChat();
+                if (assistantChat != null) {
+                    assistantChat.setActions(session.getActions());
+                    assistantChat.setErrorMessage(errorMessage);
+                    assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
+                    assistantChatRepository.save(assistantChat);
+                }
+            } catch (Exception e) {
+                log.error("Failed to handle ERROR event for assistant chat", e);
             }
-        } catch (Exception e) {
-            log.error("Failed to handle ERROR event for assistant chat", e);
         }
     }
 
     private void handleDoneEvent(AssistantStreamSession session, AssistantStreamDataDto streamData) {
-        try {
-            AssistantChat assistantChat = session.getAssistantChat();
-            if (assistantChat != null && assistantChat.getGenerateStatus() != AssistantChatGenerateStatus.FAILED) {
-                assistantChat.setMessage(session.getContentBuilder().toString());
-                assistantChat.setActions(session.getActions());
-                assistantChat.setCitations(extractCitations(streamData.getData()));
-                assistantChat.setGenerateStatus(AssistantChatGenerateStatus.COMPLETED);
-                assistantChat.setGeneratedAt(LocalDateTime.now());
-                assistantChatRepository.save(assistantChat);
+        synchronized (session) {
+            try {
+                AssistantChat assistantChat = session.getAssistantChat();
+                if (assistantChat != null && assistantChat.getGenerateStatus() != AssistantChatGenerateStatus.FAILED) {
+                    assistantChat.setMessage(session.getContentBuilder().toString());
+                    assistantChat.setActions(session.getActions());
+                    assistantChat.setCitations(extractCitations(streamData.getData()));
+                    assistantChat.setGenerateStatus(AssistantChatGenerateStatus.COMPLETED);
+                    assistantChat.setGeneratedAt(LocalDateTime.now());
+                    assistantChatRepository.save(assistantChat);
+                }
+            } catch (Exception e) {
+                log.error("Failed to handle DONE event for assistant chat", e);
             }
-        } catch (Exception e) {
-            log.error("Failed to handle DONE event for assistant chat", e);
         }
     }
 
@@ -313,17 +322,40 @@ public class AssistantService {
 
     private void handleStreamException(AssistantStreamSession session, Throwable error) {
         log.error("Exception occurred during assistant chat stream", error);
-        try {
-            AssistantChat assistantChat = session.getAssistantChat();
-            if (assistantChat != null && assistantChat.getGenerateStatus() == AssistantChatGenerateStatus.RUNNING) {
-                assistantChat.setActions(session.getActions());
-                assistantChat.setErrorMessage(error != null ? error.getMessage() : "Unknown stream error");
-                assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
-                assistantChatRepository.save(assistantChat);
+        synchronized (session) {
+            try {
+                AssistantChat assistantChat = session.getAssistantChat();
+                if (assistantChat != null && assistantChat.getGenerateStatus() == AssistantChatGenerateStatus.RUNNING) {
+                    assistantChat.setActions(session.getActions());
+                    assistantChat.setErrorMessage(error != null ? error.getMessage() : "Unknown stream error");
+                    assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
+                    assistantChatRepository.save(assistantChat);
+                }
+            } catch (Exception e) {
+                log.error("Failed to update assistant chat status on stream exception", e);
             }
-        } catch (Exception e) {
-            log.error("Failed to update assistant chat status on stream exception", e);
         }
+    }
+
+    private void handleStreamCancelled(AssistantStreamSession session) {
+        log.info("Assistant chat stream cancelled by client");
+        Schedulers.boundedElastic().schedule(() -> {
+            synchronized (session) {
+                try {
+                    AssistantChat assistantChat = session.getAssistantChat();
+                    if (assistantChat != null
+                            && assistantChat.getGenerateStatus() == AssistantChatGenerateStatus.RUNNING) {
+                        assistantChat.setMessage(session.getContentBuilder().toString());
+                        assistantChat.setActions(session.getActions());
+                        assistantChat.setErrorMessage("Stream cancelled by client");
+                        assistantChat.setGenerateStatus(AssistantChatGenerateStatus.FAILED);
+                        assistantChatRepository.save(assistantChat);
+                    }
+                } catch (Exception e) {
+                    log.error("Failed to update assistant chat status on stream cancel", e);
+                }
+            }
+        });
     }
 
     @Getter

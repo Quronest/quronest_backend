@@ -457,4 +457,66 @@ class AssistantServiceTest {
         Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 10);
         assertThrows(AssistantChatRoomNotFoundException.class, () -> assistantService.getAssistantChats(roomId, pageable));
     }
+
+    @Test
+    void testAskAssistantMarksChatFailedOnCancel() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        when(userService.getAuthenticatedUser()).thenReturn(user);
+
+        AssistantAskDto askDto = new AssistantAskDto();
+        askDto.setMessage("Tell me a long story");
+        askDto.setContexts(new ArrayList<>());
+
+        LLMAssistantChatContextDto contextDto = new LLMAssistantChatContextDto();
+        when(llmContextService.getAssistantChatContext(eq(user), any(), eq("Tell me a long story")))
+                .thenReturn(contextDto);
+
+        String startChunk = "data: {\"flag\":\"START\",\"data\":{}}\n\n";
+        String textChunk = "data: {\"flag\":\"CHUNK\",\"data\":{\"content\":\"Once upon a time\"}}\n\n";
+        when(llmApiService.getAssistantChatStream(contextDto))
+                .thenReturn(Flux.concat(Flux.just(startChunk, textChunk), Flux.never()));
+
+        List<AssistantChat> savedChats = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(assistantChatRepository.save(any(AssistantChat.class))).thenAnswer(invocation -> {
+            AssistantChat chat = invocation.getArgument(0);
+            if (chat.getId() == null) {
+                chat.setId(UUID.randomUUID());
+            }
+            savedChats.add(chat);
+            return chat;
+        });
+
+        List<String> received = assistantService.askAssistant(askDto)
+                .take(2)
+                .collectList()
+                .block();
+
+        assertNotNull(received);
+        assertEquals(2, received.size());
+
+        // Wait briefly for boundedElastic cancellation handler to finish persisting
+        long deadline = System.currentTimeMillis() + 2000;
+        AssistantChat assistantChat = null;
+        while (System.currentTimeMillis() < deadline) {
+            assistantChat = savedChats.stream()
+                    .filter(chat -> chat.getType() == AssistantChatType.ASSISTANT)
+                    .reduce((first, second) -> second)
+                    .orElse(null);
+            if (assistantChat != null && assistantChat.getGenerateStatus() == AssistantChatGenerateStatus.FAILED) {
+                break;
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                fail("Interrupted while waiting for cancel persistence");
+            }
+        }
+
+        assertNotNull(assistantChat);
+        assertEquals(AssistantChatGenerateStatus.FAILED, assistantChat.getGenerateStatus());
+        assertEquals("Once upon a time", assistantChat.getMessage());
+        assertEquals("Stream cancelled by client", assistantChat.getErrorMessage());
+    }
 }

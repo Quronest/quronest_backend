@@ -8,6 +8,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -27,7 +28,8 @@ public class LLMApiService {
     }
 
     public Flux<String> getAssistantChatStream(LLMAssistantChatContextDto assistantChatContextDto) {
-        return postStream(LLMServiceUrls.ASSISTANT_CHAT_URI, assistantChatContextDto, String.class);
+        return postStream(LLMServiceUrls.ASSISTANT_CHAT_URI, assistantChatContextDto, String.class)
+                .filter(chunk -> chunk != null && !chunk.isBlank());
     }
 
     public List<QuizSaqValidationResultItemDto> verifySaqQuestions(List<QuizSaqValidationItemDto> items) {
@@ -47,6 +49,7 @@ public class LLMApiService {
     private <T> Flux<T> postStream(String uri, Object body, Class<T> elementClass) {
         return webClient.post()
                 .uri(uri)
+                .accept(MediaType.TEXT_EVENT_STREAM)
                 .bodyValue(body)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleApiError)

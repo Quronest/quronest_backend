@@ -9,7 +9,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
 
@@ -25,8 +28,16 @@ public class AssistantChatController {
     }
 
     @PostMapping(value = "/chats/new", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<String> createNewAssistantChat(@Valid @RequestBody AssistantAskDto assistantAskDto) {
-        return assistantService.askAssistant(assistantAskDto);
+    public ResponseEntity<Flux<ServerSentEvent<String>>> createNewAssistantChat(
+            @Valid @RequestBody AssistantAskDto assistantAskDto) {
+        Flux<ServerSentEvent<String>> stream = assistantService.askAssistant(assistantAskDto)
+                .map(data -> ServerSentEvent.builder(data).build());
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_EVENT_STREAM)
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache, no-transform")
+                .header("X-Accel-Buffering", "no")
+                .body(stream);
     }
 
     @GetMapping("/chats/{roomId}")
