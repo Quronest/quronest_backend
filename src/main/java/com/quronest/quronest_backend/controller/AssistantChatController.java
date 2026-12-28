@@ -3,6 +3,8 @@ package com.quronest.quronest_backend.controller;
 import com.quronest.quronest_backend.config.Urls;
 import com.quronest.quronest_backend.dto.AssistantAskDto;
 import com.quronest.quronest_backend.dto.AssistantChatDto;
+import com.quronest.quronest_backend.dto.AssistantChatRoomDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.service.AssistantService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -45,5 +47,16 @@ public class AssistantChatController {
             @PathVariable UUID roomId,
             @PageableDefault(size = 20, sort = "creationTimestamp", direction = Sort.Direction.ASC) Pageable pageable) {
         return assistantService.getAssistantChats(roomId, pageable);
+    }
+
+    @GetMapping("/rooms")
+    public Page<AssistantChatRoomDto> getAssistantChatRooms(
+            @PageableDefault(size = 20, sort = "updateTimestamp", direction = Sort.Direction.DESC) Pageable pageable) {
+        return assistantService.getAssistantChatRooms(pageable);
+    }
+
+    @DeleteMapping("/rooms/{roomId}")
+    public BooleanDto deleteAssistantChatRoom(@PathVariable UUID roomId) {
+        return assistantService.deleteAssistantChatRoom(roomId);
     }
 }

@@ -3,7 +3,9 @@ package com.quronest.quronest_backend.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.quronest.quronest_backend.dto.AssistantAskDto;
 import com.quronest.quronest_backend.dto.AssistantChatDto;
+import com.quronest.quronest_backend.dto.AssistantChatRoomDto;
 import com.quronest.quronest_backend.dto.AssistantStreamDataDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.dto.llm.LLMAssistantChatContextDto;
 import com.quronest.quronest_backend.exception.AssistantChatRoomNotFoundException;
 import com.quronest.quronest_backend.model.AssistantChatAction;
@@ -104,6 +106,24 @@ public class AssistantService {
 
         Page<AssistantChat> chats = assistantChatRepository.findByChatRoomAndUser(chatRoom, user, pageable);
         return chats.map(AssistantChatDto::new);
+    }
+
+    public Page<AssistantChatRoomDto> getAssistantChatRooms(Pageable pageable) {
+        User user = userService.getAuthenticatedUser();
+        Page<AssistantChatRoom> rooms = assistantChatRoomRepository.findByUser(user, pageable);
+        return rooms.map(AssistantChatRoomDto::new);
+    }
+
+    @Transactional
+    public BooleanDto deleteAssistantChatRoom(UUID roomId) {
+        User user = userService.getAuthenticatedUser();
+        AssistantChatRoom chatRoom = assistantChatRoomRepository.findByIdAndUser(roomId, user);
+        if (chatRoom == null) {
+            throw new AssistantChatRoomNotFoundException();
+        }
+
+        assistantChatRoomRepository.delete(chatRoom);
+        return new BooleanDto(true);
     }
 
     public AssistantStreamDataDto parseStreamChunk(String rawChunk) {

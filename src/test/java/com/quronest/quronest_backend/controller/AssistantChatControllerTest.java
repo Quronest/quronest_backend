@@ -2,6 +2,8 @@ package com.quronest.quronest_backend.controller;
 
 import com.quronest.quronest_backend.dto.AssistantAskDto;
 import com.quronest.quronest_backend.dto.AssistantChatDto;
+import com.quronest.quronest_backend.dto.AssistantChatRoomDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.service.AssistantService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,5 +81,36 @@ class AssistantChatControllerTest {
         assertEquals("Hello response", result.getContent().get(0).getMessage());
 
         verify(assistantService, times(1)).getAssistantChats(roomId, pageable);
+    }
+
+    @Test
+    void testGetAssistantChatRooms() {
+        Pageable pageable = PageRequest.of(0, 20);
+
+        AssistantChatRoomDto roomDto = new AssistantChatRoomDto();
+        roomDto.setId(UUID.randomUUID());
+        roomDto.setTitle("Java Basics");
+        Page<AssistantChatRoomDto> mockPage = new PageImpl<>(List.of(roomDto));
+
+        when(assistantService.getAssistantChatRooms(pageable)).thenReturn(mockPage);
+
+        Page<AssistantChatRoomDto> result = assistantChatController.getAssistantChatRooms(pageable);
+        assertNotNull(result);
+        assertEquals(1, result.getContent().size());
+        assertEquals("Java Basics", result.getContent().get(0).getTitle());
+
+        verify(assistantService, times(1)).getAssistantChatRooms(pageable);
+    }
+
+    @Test
+    void testDeleteAssistantChatRoom() {
+        UUID roomId = UUID.randomUUID();
+        when(assistantService.deleteAssistantChatRoom(roomId)).thenReturn(new BooleanDto(true));
+
+        BooleanDto result = assistantChatController.deleteAssistantChatRoom(roomId);
+        assertNotNull(result);
+        assertEquals(true, result.isStatus());
+
+        verify(assistantService, times(1)).deleteAssistantChatRoom(roomId);
     }
 }

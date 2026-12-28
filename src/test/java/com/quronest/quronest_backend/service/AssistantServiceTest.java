@@ -2,7 +2,9 @@ package com.quronest.quronest_backend.service;
 
 import com.quronest.quronest_backend.dto.AssistantAskDto;
 import com.quronest.quronest_backend.dto.AssistantChatDto;
+import com.quronest.quronest_backend.dto.AssistantChatRoomDto;
 import com.quronest.quronest_backend.dto.AssistantStreamDataDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.dto.llm.LLMAssistantChatContextDto;
 import com.quronest.quronest_backend.exception.AssistantChatRoomNotFoundException;
 import com.quronest.quronest_backend.model.AssistantChatAction;
@@ -456,6 +458,70 @@ class AssistantServiceTest {
 
         Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 10);
         assertThrows(AssistantChatRoomNotFoundException.class, () -> assistantService.getAssistantChats(roomId, pageable));
+    }
+
+    @Test
+    void testGetAssistantChatRoomsSuccess() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        when(userService.getAuthenticatedUser()).thenReturn(user);
+
+        Pageable pageable = PageRequest.of(0, 10);
+
+        AssistantChatRoom room1 = new AssistantChatRoom(user);
+        room1.setId(UUID.randomUUID());
+        room1.setTitle("Room 1");
+        room1.setChatSummary("Summary 1");
+
+        AssistantChatRoom room2 = new AssistantChatRoom(user);
+        room2.setId(UUID.randomUUID());
+        room2.setTitle("Room 2");
+        room2.setChatSummary("Summary 2");
+
+        Page<AssistantChatRoom> roomPage = new PageImpl<>(List.of(room1, room2));
+        when(assistantChatRoomRepository.findByUser(user, pageable)).thenReturn(roomPage);
+
+        Page<AssistantChatRoomDto> result = assistantService.getAssistantChatRooms(pageable);
+
+        assertNotNull(result);
+        assertEquals(2, result.getContent().size());
+        assertEquals(room1.getId(), result.getContent().get(0).getId());
+        assertEquals("Room 1", result.getContent().get(0).getTitle());
+        assertEquals("Summary 1", result.getContent().get(0).getChatSummary());
+        assertEquals(user.getId(), result.getContent().get(0).getUserId());
+        assertEquals(room2.getId(), result.getContent().get(1).getId());
+        verify(assistantChatRoomRepository, times(1)).findByUser(user, pageable);
+    }
+
+    @Test
+    void testDeleteAssistantChatRoomSuccess() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        when(userService.getAuthenticatedUser()).thenReturn(user);
+
+        UUID roomId = UUID.randomUUID();
+        AssistantChatRoom room = new AssistantChatRoom(user);
+        room.setId(roomId);
+        when(assistantChatRoomRepository.findByIdAndUser(roomId, user)).thenReturn(room);
+
+        BooleanDto result = assistantService.deleteAssistantChatRoom(roomId);
+
+        assertNotNull(result);
+        assertTrue(result.isStatus());
+        verify(assistantChatRoomRepository, times(1)).delete(room);
+    }
+
+    @Test
+    void testDeleteAssistantChatRoomThrowsWhenRoomNotFound() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        when(userService.getAuthenticatedUser()).thenReturn(user);
+
+        UUID roomId = UUID.randomUUID();
+        when(assistantChatRoomRepository.findByIdAndUser(roomId, user)).thenReturn(null);
+
+        assertThrows(AssistantChatRoomNotFoundException.class, () -> assistantService.deleteAssistantChatRoom(roomId));
+        verify(assistantChatRoomRepository, never()).delete(any(AssistantChatRoom.class));
     }
 
     @Test
