@@ -260,7 +260,7 @@ class AssistantServiceTest {
         askDto.setRoomId(null);
 
         LLMAssistantChatContextDto contextDto = new LLMAssistantChatContextDto();
-        when(llmContextService.getAssistantChatContext(eq(user), any(), eq("How to learn Java?"))).thenReturn(contextDto);
+        when(llmContextService.getAssistantChatContext(eq(user), isNull(), any(), eq("How to learn Java?"))).thenReturn(contextDto);
 
         String chunkStart = "data: {\"flag\":\"START\",\"data\":{}}\n\n";
         String chunkText = "data: {\"flag\":\"CHUNK\",\"data\":{\"content\":\"Java is great!\"}}\n\n";
@@ -303,7 +303,7 @@ class AssistantServiceTest {
         askDto.setRoomId(existingRoomId);
 
         LLMAssistantChatContextDto contextDto = new LLMAssistantChatContextDto();
-        when(llmContextService.getAssistantChatContext(eq(user), any(), eq("Another question"))).thenReturn(contextDto);
+        when(llmContextService.getAssistantChatContext(eq(user), eq(existingRoom), any(), eq("Another question"))).thenReturn(contextDto);
         when(llmApiService.getAssistantChatStream(contextDto)).thenReturn(Flux.just("data: {\"flag\":\"START\",\"data\":{}}\n\n"));
 
         Flux<String> resultFlux = assistantService.askAssistant(askDto);
@@ -544,7 +544,7 @@ class AssistantServiceTest {
         askDto.setContexts(new ArrayList<>());
 
         LLMAssistantChatContextDto contextDto = new LLMAssistantChatContextDto();
-        when(llmContextService.getAssistantChatContext(eq(user), any(), eq("Tell me a long story")))
+        when(llmContextService.getAssistantChatContext(eq(user), isNull(), any(), eq("Tell me a long story")))
                 .thenReturn(contextDto);
 
         String startChunk = "data: {\"flag\":\"START\",\"data\":{}}\n\n";

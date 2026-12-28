@@ -64,15 +64,17 @@ public class AssistantService {
         User user = userService.getAuthenticatedUser();
         AssistantChatRoom chatRoom = getOrCreateChatRoom(askDto.getRoomId(), user);
 
-        // create user chat
+        AssistantChatRoom historyRoom = askDto.getRoomId() != null ? chatRoom : null;
+        LLMAssistantChatContextDto assistantChatContextDto = llmContextService.getAssistantChatContext(
+                user,
+                historyRoom,
+                askDto.getContexts(),
+                askDto.getMessage()
+        );
+
         AssistantChat userChat = new AssistantChat(chatRoom, user, AssistantChatType.USER, askDto.getContexts(),
                                                    askDto.getMessage());
         assistantChatRepository.save(userChat);
-
-        // call stream api
-        LLMAssistantChatContextDto assistantChatContextDto = llmContextService.getAssistantChatContext(user,
-                                                                                                       askDto.getContexts(),
-                                                                                                       askDto.getMessage());
 
         AssistantStreamSession session = new AssistantStreamSession(chatRoom, user, userChat);
         String roomChunk = buildRoomMetadataChunk(chatRoom.getId());

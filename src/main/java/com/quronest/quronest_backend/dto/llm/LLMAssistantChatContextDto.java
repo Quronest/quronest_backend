@@ -21,6 +21,15 @@ public class LLMAssistantChatContextDto {
     @JsonProperty("chat_contexts")
     private List<AssistantChatContext> chatContexts = new ArrayList<>();
 
+    @JsonProperty("ask_chat_contexts")
+    private List<LLMAssistantChatMessageDto> askChatContexts = new ArrayList<>();
+
+    @JsonProperty("chat_history")
+    private List<LLMAssistantChatMessageDto> chatHistory = new ArrayList<>();
+
+    @JsonProperty("chat_summary")
+    private String chatSummary;
+
     @JsonProperty("user_context")
     private LLMUserContextDto userContext;
 

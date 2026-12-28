@@ -20,4 +20,7 @@ public class AssistantChatContext {
 
     @JsonProperty("task_id")
     private UUID taskId;
+
+    @JsonProperty("ask_chat_id")
+    private UUID askChatId;
 }
