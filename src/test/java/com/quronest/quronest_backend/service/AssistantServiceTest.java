@@ -272,7 +272,12 @@ class AssistantServiceTest {
         List<String> emitted = resultFlux.collectList().block();
 
         assertNotNull(emitted);
-        assertEquals(3, emitted.size());
+        assertEquals(4, emitted.size());
+        AssistantStreamDataDto firstChunk = assistantService.parseStreamChunk(emitted.get(0));
+        assertNotNull(firstChunk);
+        assertEquals(AssistantStreamFlag.METADATA, firstChunk.getFlag());
+        assertTrue(firstChunk.getData().contains("room_id"));
+        assertEquals(chunkStart, emitted.get(1));
 
         // Verify userChat was saved
         verify(assistantChatRepository, atLeastOnce()).save(any(AssistantChat.class));
@@ -305,7 +310,11 @@ class AssistantServiceTest {
         List<String> emitted = resultFlux.collectList().block();
 
         assertNotNull(emitted);
-        assertEquals(1, emitted.size());
+        assertEquals(2, emitted.size());
+        AssistantStreamDataDto firstChunk = assistantService.parseStreamChunk(emitted.get(0));
+        assertNotNull(firstChunk);
+        assertEquals(AssistantStreamFlag.METADATA, firstChunk.getFlag());
+        assertEquals("{\"room_id\":\"" + existingRoomId + "\"}", firstChunk.getData());
         verify(assistantChatRoomRepository, times(1)).findByIdAndUser(existingRoomId, user);
     }
 
@@ -554,12 +563,12 @@ class AssistantServiceTest {
         });
 
         List<String> received = assistantService.askAssistant(askDto)
-                .take(2)
+                .take(3)
                 .collectList()
                 .block();
 
         assertNotNull(received);
-        assertEquals(2, received.size());
+        assertEquals(3, received.size());
 
         // Wait briefly for boundedElastic cancellation handler to finish persisting
         long deadline = System.currentTimeMillis() + 2000;

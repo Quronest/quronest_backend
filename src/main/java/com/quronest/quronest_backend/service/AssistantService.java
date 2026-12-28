@@ -1,5 +1,6 @@
 package com.quronest.quronest_backend.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.quronest.quronest_backend.dto.AssistantAskDto;
 import com.quronest.quronest_backend.dto.AssistantChatDto;
@@ -28,6 +29,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.LocalDateTime;
@@ -73,12 +75,27 @@ public class AssistantService {
                                                                                                        askDto.getMessage());
 
         AssistantStreamSession session = new AssistantStreamSession(chatRoom, user, userChat);
+        String roomChunk = buildRoomMetadataChunk(chatRoom.getId());
 
-        return llmApiService.getAssistantChatStream(assistantChatContextDto)
+        Flux<String> llmStream = llmApiService.getAssistantChatStream(assistantChatContextDto)
                 .publishOn(Schedulers.boundedElastic(), 1)
                 .doOnNext(rawChunk -> handleStreamChunk(session, rawChunk))
                 .doOnError(error -> handleStreamException(session, error))
                 .doOnCancel(() -> handleStreamCancelled(session));
+
+        return Flux.concat(Mono.just(roomChunk), llmStream);
+    }
+
+    private String buildRoomMetadataChunk(UUID roomId) {
+        Map<String, Object> payload = Map.of(
+                "flag", AssistantStreamFlag.METADATA,
+                "data", Map.of("room_id", roomId)
+        );
+        try {
+            return JsonUtils.toJson(payload);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize chat room metadata chunk", e);
+        }
     }
 
     private AssistantChatRoom getOrCreateChatRoom(UUID roomId, User user) {
