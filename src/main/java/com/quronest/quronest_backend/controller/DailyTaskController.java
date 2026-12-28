@@ -1,6 +1,9 @@
 package com.quronest.quronest_backend.controller;
 
 import com.quronest.quronest_backend.config.Urls;
+import com.quronest.quronest_backend.dto.AnchorCreateDto;
+import com.quronest.quronest_backend.dto.AnchorDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.dto.DailyTaskDto;
 import com.quronest.quronest_backend.dto.JobStatusDto;
 import com.quronest.quronest_backend.dto.QuizSubmitRequestDto;
@@ -45,8 +48,20 @@ public class DailyTaskController {
 
     @PostMapping("/{taskId}/reading/submit")
     public QuizSubmitResponseDto submitReadingTask(@PathVariable UUID taskId,
-                                                    @Valid @RequestBody QuizSubmitRequestDto requestDto) {
+                                                   @Valid @RequestBody QuizSubmitRequestDto requestDto) {
         return readingTaskService.submitReadingTask(taskId, requestDto);
+    }
+
+    @PostMapping("/{taskId}/reading/highlights")
+    public AnchorDto registerHighlight(@PathVariable UUID taskId,
+                                       @Valid @RequestBody AnchorCreateDto requestDto) {
+        return readingTaskService.registerHighlight(taskId, requestDto);
+    }
+
+    @DeleteMapping("/{taskId}/reading/highlights/{highlightId}")
+    public BooleanDto removeHighlight(@PathVariable UUID taskId,
+                                      @PathVariable UUID highlightId) {
+        return readingTaskService.removeHighlight(taskId, highlightId);
     }
 
     @GetMapping("/{taskId}/quiz")
@@ -56,7 +71,7 @@ public class DailyTaskController {
 
     @PostMapping("/{taskId}/quiz/submit")
     public QuizSubmitResponseDto submitQuiz(@PathVariable UUID taskId,
-                                             @Valid @RequestBody QuizSubmitRequestDto requestDto) {
+                                            @Valid @RequestBody QuizSubmitRequestDto requestDto) {
         return quizTaskService.submitQuiz(taskId, requestDto);
     }
 }

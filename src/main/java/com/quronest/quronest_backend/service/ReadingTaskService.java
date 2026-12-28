@@ -2,17 +2,22 @@ package com.quronest.quronest_backend.service;
 
 import com.quronest.quronest_backend.config.QuizConfig;
 import com.quronest.quronest_backend.config.QuronestConfig;
+import com.quronest.quronest_backend.dto.AnchorCreateDto;
 import com.quronest.quronest_backend.dto.AnchorDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.dto.DailyTaskDto;
 import com.quronest.quronest_backend.dto.QuizQuestionResultDto;
 import com.quronest.quronest_backend.dto.QuizSubmitRequestDto;
 import com.quronest.quronest_backend.dto.QuizSubmitResponseDto;
 import com.quronest.quronest_backend.exception.DailyTaskNotFoundException;
+import com.quronest.quronest_backend.exception.HighlightNotFoundException;
 import com.quronest.quronest_backend.model.QuizPerformanceData;
 import com.quronest.quronest_backend.model.QuizQuestion;
 import com.quronest.quronest_backend.model.ReadingTaskContent;
+import com.quronest.quronest_backend.model.enums.AnchorType;
 import com.quronest.quronest_backend.model.enums.DailyTaskStatus;
 import com.quronest.quronest_backend.model.enums.DailyTaskType;
+import com.quronest.quronest_backend.model.table.Anchor;
 import com.quronest.quronest_backend.model.table.DailyTask;
 import com.quronest.quronest_backend.model.table.DailyTaskLog;
 import com.quronest.quronest_backend.model.table.User;
@@ -20,6 +25,7 @@ import com.quronest.quronest_backend.repository.AnchorRepository;
 import com.quronest.quronest_backend.repository.DailyTaskLogRepository;
 import com.quronest.quronest_backend.repository.DailyTaskRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -64,6 +70,45 @@ public class ReadingTaskService {
                 .toList();
 
         return new DailyTaskDto(task, anchorDtos);
+    }
+
+    @Transactional
+    public AnchorDto registerHighlight(UUID taskId, AnchorCreateDto requestDto) {
+        User user = userService.getAuthenticatedUser();
+        DailyTask task = dailyTaskRepository.findByIdAndUserAndTaskType(taskId, user, DailyTaskType.READING);
+
+        if (task == null) {
+            throw new DailyTaskNotFoundException();
+        }
+
+        Anchor anchor = new Anchor(
+                task.getId(),
+                AnchorType.HIGHLIGHT,
+                requestDto.getBlockOffset(),
+                requestDto.getSelectionOffset(),
+                requestDto.getSelectedText()
+        );
+        anchor = anchorRepository.save(anchor);
+
+        return new AnchorDto(anchor);
+    }
+
+    @Transactional
+    public BooleanDto removeHighlight(UUID taskId, UUID highlightId) {
+        User user = userService.getAuthenticatedUser();
+        DailyTask task = dailyTaskRepository.findByIdAndUserAndTaskType(taskId, user, DailyTaskType.READING);
+
+        if (task == null) {
+            throw new DailyTaskNotFoundException();
+        }
+
+        Anchor anchor = anchorRepository.findByIdAndReferenceIdAndType(highlightId, task.getId(), AnchorType.HIGHLIGHT);
+        if (anchor == null) {
+            throw new HighlightNotFoundException();
+        }
+
+        anchorRepository.delete(anchor);
+        return new BooleanDto(true);
     }
 
     public QuizSubmitResponseDto submitReadingTask(UUID taskId, QuizSubmitRequestDto requestDto) {

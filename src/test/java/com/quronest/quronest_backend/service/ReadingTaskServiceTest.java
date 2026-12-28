@@ -2,15 +2,21 @@ package com.quronest.quronest_backend.service;
 
 import com.quronest.quronest_backend.config.QuizConfig;
 import com.quronest.quronest_backend.config.QuronestConfig;
+import com.quronest.quronest_backend.dto.AnchorCreateDto;
+import com.quronest.quronest_backend.dto.AnchorDto;
+import com.quronest.quronest_backend.dto.BooleanDto;
 import com.quronest.quronest_backend.dto.DailyTaskDto;
 import com.quronest.quronest_backend.dto.QuizQuestionResultDto;
 import com.quronest.quronest_backend.dto.QuizSubmitRequestDto;
 import com.quronest.quronest_backend.dto.QuizSubmitResponseDto;
 import com.quronest.quronest_backend.exception.DailyTaskNotFoundException;
+import com.quronest.quronest_backend.exception.HighlightNotFoundException;
+import com.quronest.quronest_backend.model.AnchorOffset;
 import com.quronest.quronest_backend.model.McqQuestionOption;
 import com.quronest.quronest_backend.model.QuizPerformanceData;
 import com.quronest.quronest_backend.model.QuizQuestion;
 import com.quronest.quronest_backend.model.ReadingTaskContent;
+import com.quronest.quronest_backend.model.enums.AnchorType;
 import com.quronest.quronest_backend.model.enums.DailyTaskStatus;
 import com.quronest.quronest_backend.model.enums.DailyTaskType;
 import com.quronest.quronest_backend.model.enums.EvaluationClass;
@@ -392,5 +398,100 @@ class ReadingTaskServiceTest {
         assertEquals(10, response.getMaxPoints());
         assertEquals(10.0, response.getScorePercentage()); // 1 / 10 * 100
         assertTrue(response.getPassed()); // 1 > 0
+    }
+
+    @Test
+    void registerHighlight_Success_SavesAsHighlightType() {
+        DailyTask task = new DailyTask();
+        task.setId(taskId);
+        task.setUser(testUser);
+        task.setTaskType(DailyTaskType.READING);
+
+        AnchorOffset blockOffset = new AnchorOffset(0, 1);
+        AnchorOffset selectionOffset = new AnchorOffset(5, 20);
+        AnchorCreateDto requestDto = new AnchorCreateDto(AnchorType.NOTE, blockOffset, selectionOffset, "Important line");
+
+        UUID anchorId = UUID.randomUUID();
+        when(userService.getAuthenticatedUser()).thenReturn(testUser);
+        when(dailyTaskRepository.findByIdAndUserAndTaskType(taskId, testUser, DailyTaskType.READING)).thenReturn(task);
+        when(anchorRepository.save(any(Anchor.class))).thenAnswer(inv -> {
+            Anchor a = inv.getArgument(0);
+            a.setId(anchorId);
+            return a;
+        });
+
+        AnchorDto result = readingTaskService.registerHighlight(taskId, requestDto);
+
+        assertNotNull(result);
+        assertEquals(anchorId, result.getId());
+        assertEquals(taskId, result.getReferenceId());
+        assertEquals(AnchorType.HIGHLIGHT, result.getType());
+        assertEquals(blockOffset, result.getBlockOffset());
+        assertEquals(selectionOffset, result.getSelectionOffset());
+        assertEquals("Important line", result.getSelectedText());
+
+        ArgumentCaptor<Anchor> captor = ArgumentCaptor.forClass(Anchor.class);
+        verify(anchorRepository).save(captor.capture());
+        assertEquals(AnchorType.HIGHLIGHT, captor.getValue().getType());
+    }
+
+    @Test
+    void registerHighlight_TaskNotFound_ThrowsException() {
+        when(userService.getAuthenticatedUser()).thenReturn(testUser);
+        when(dailyTaskRepository.findByIdAndUserAndTaskType(taskId, testUser, DailyTaskType.READING)).thenReturn(null);
+
+        assertThrows(DailyTaskNotFoundException.class, () ->
+                readingTaskService.registerHighlight(taskId, new AnchorCreateDto()));
+        verify(anchorRepository, never()).save(any());
+    }
+
+    @Test
+    void removeHighlight_Success() {
+        DailyTask task = new DailyTask();
+        task.setId(taskId);
+        task.setUser(testUser);
+        task.setTaskType(DailyTaskType.READING);
+
+        UUID highlightId = UUID.randomUUID();
+        Anchor anchor = new Anchor(taskId, AnchorType.HIGHLIGHT, new AnchorOffset(0, 0), new AnchorOffset(1, 5), "Text");
+        anchor.setId(highlightId);
+
+        when(userService.getAuthenticatedUser()).thenReturn(testUser);
+        when(dailyTaskRepository.findByIdAndUserAndTaskType(taskId, testUser, DailyTaskType.READING)).thenReturn(task);
+        when(anchorRepository.findByIdAndReferenceIdAndType(highlightId, taskId, AnchorType.HIGHLIGHT)).thenReturn(anchor);
+
+        BooleanDto result = readingTaskService.removeHighlight(taskId, highlightId);
+
+        assertNotNull(result);
+        assertTrue(result.isStatus());
+        verify(anchorRepository).delete(anchor);
+    }
+
+    @Test
+    void removeHighlight_TaskNotFound_ThrowsException() {
+        UUID highlightId = UUID.randomUUID();
+        when(userService.getAuthenticatedUser()).thenReturn(testUser);
+        when(dailyTaskRepository.findByIdAndUserAndTaskType(taskId, testUser, DailyTaskType.READING)).thenReturn(null);
+
+        assertThrows(DailyTaskNotFoundException.class, () ->
+                readingTaskService.removeHighlight(taskId, highlightId));
+        verify(anchorRepository, never()).delete(any());
+    }
+
+    @Test
+    void removeHighlight_HighlightNotFound_ThrowsException() {
+        DailyTask task = new DailyTask();
+        task.setId(taskId);
+        task.setUser(testUser);
+        task.setTaskType(DailyTaskType.READING);
+
+        UUID highlightId = UUID.randomUUID();
+        when(userService.getAuthenticatedUser()).thenReturn(testUser);
+        when(dailyTaskRepository.findByIdAndUserAndTaskType(taskId, testUser, DailyTaskType.READING)).thenReturn(task);
+        when(anchorRepository.findByIdAndReferenceIdAndType(highlightId, taskId, AnchorType.HIGHLIGHT)).thenReturn(null);
+
+        assertThrows(HighlightNotFoundException.class, () ->
+                readingTaskService.removeHighlight(taskId, highlightId));
+        verify(anchorRepository, never()).delete(any());
     }
 }
